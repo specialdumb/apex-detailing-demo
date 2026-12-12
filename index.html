@@ -386,7 +386,8 @@
     // TELEGRAM WEBAPP INIT (безопасно работает и в Telegram, и в браузере)
     // =========================================================================
     const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
-    const isInsideTelegram = Boolean(tg && tg.initData && tg.initData.length > 0);
+    // При открытии через KeyboardButton(web_app=...) initData пустой, поэтому проверяем platform
+    const isInsideTelegram = Boolean(tg && tg.platform && tg.platform !== "unknown");
 
     function haptic(style = "light") {
       try {
@@ -715,12 +716,14 @@
       };
 
       // If opened from Telegram Bot KeyboardButton, send directly to bot!
-      if (isInsideTelegram && tg) {
+      if (isInsideTelegram && tg && typeof tg.sendData === "function") {
         try {
           if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
           tg.sendData(JSON.stringify(payload));
           return;
-        } catch (_) {}
+        } catch (err) {
+          showToast("Ошибка отправки в Telegram: " + (err && err.message ? err.message : "попробуйте снова"));
+        }
       }
 
       // Browser / Canvas Preview Confirmation Modal
@@ -735,6 +738,79 @@
         `Итого: ${formatPrice(payload.totalPrice)} (~${payload.totalHours} ч)`,
         payload.comment ? `Комментарий: ${payload.comment}` : null
       ].filter(Boolean).join("\n");
+
+      document.getElementById("modal-summary").innerHTML = `
+        <div class="flex justify-between"><span class="text-slate-400">Клиент:</span><span class="font-semibold text-white">${name}</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Телефон:</span><span class="font-semibold text-white">${phone}</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Авто:</span><span class="font-semibold text-white">${carModel} (${payload.carClass})</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Запись:</span><span class="font-semibold text-amber-300">${payload.date}, ${payload.time}</span></div>
+        <div class="pt-2 border-t border-white/10 space-y-1">
+          ${payload.services.map(s => `<div class="flex justify-between"><span>${s.name}</span><span class="font-medium">${formatPrice(s.price)}</span></div>`).join("")}
+        </div>
+        ${hasDiscount ? `<div class="flex justify-between text-emerald-400"><span>Скидка 10% за комплекс</span><span>−${formatPrice(discountAmount)}</span></div>` : ""}
+        <div class="pt-2 border-t border-white/10 flex justify-between text-sm font-extrabold text-white">
+          <span>Итого (~${totalHours} ч):</span>
+          <span class="text-amber-400">${formatPrice(finalPrice)}</span>
+        </div>
+      `;
+
+      document.getElementById("modal-json").textContent = JSON.stringify(payload, null, 2);
+      document.getElementById("confirm-modal").classList.remove("hidden");
+    }
+
+    function copyOrderText() {
+      const text = state.lastOrderText;
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast("Заявка скопирована!", true);
+        }).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Заявка скопирована!", true);
+      } catch (_) {
+        showToast("Не удалось скопировать");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function closeModal() {
+      document.getElementById("confirm-modal").classList.add("hidden");
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS & BOOT
+    // =========================================================================
+    document.getElementById("btn-submit").addEventListener("click", handleSubmit);
+    document.getElementById("btn-close-modal").addEventListener("click", closeModal);
+    document.getElementById("btn-new-order").addEventListener("click", closeModal);
+    document.getElementById("btn-copy-order").addEventListener("click", copyOrderText);
+    document.getElementById("confirm-modal").addEventListener("click", (e) => {
+      if (e.target.id === "confirm-modal") closeModal();
+    });
+
+    initTelegram();
+    renderHeader();
+    renderCarClasses();
+    renderCategoryTabs();
+    renderServices();
+    renderDatesAndTimes();
+    renderTotals();
+  </script>
+</body>
+</html>
 
       document.getElementById("modal-summary").innerHTML = `
         <div class="flex justify-between"><span class="text-slate-400">Клиент:</span><span class="font-semibold text-white">${name}</span></div>
